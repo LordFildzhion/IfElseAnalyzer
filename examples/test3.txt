@@ -1,0 +1,5 @@
+if (a >= b) {
+    cout << "True";
+} else {
+    cout << "False";
+}

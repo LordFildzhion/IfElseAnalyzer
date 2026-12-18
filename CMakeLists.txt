@@ -1,11 +1,10 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(Analyzer VERSION 0.1.0 LANGUAGES CXX)
+project(Analyzer VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
-
-find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets)
-set(CMAKE_AUTOMOC ON)
+option(BUILD_GUI "Build the Qt 6 Widgets editor" ON)
+include(CTest)
 
 function(ifelse_enable_warnings target)
     if(MSVC)
@@ -14,6 +13,30 @@ function(ifelse_enable_warnings target)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
     endif()
 endfunction()
+
+add_library(ifelse_parser STATIC
+    src/parser/lexer.h
+    src/parser/lexer.cpp
+    src/parser/parser.h
+    src/parser/parser.cpp
+)
+target_compile_features(ifelse_parser PUBLIC cxx_std_17)
+target_include_directories(ifelse_parser PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/parser")
+ifelse_enable_warnings(ifelse_parser)
+
+if(BUILD_TESTING)
+    add_executable(parser_tests tests/parser_tests.cpp)
+    target_link_libraries(parser_tests PRIVATE ifelse_parser)
+    ifelse_enable_warnings(parser_tests)
+    add_test(NAME parser_tests COMMAND parser_tests)
+endif()
+
+if(NOT BUILD_GUI)
+    return()
+endif()
+
+find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets)
+set(CMAKE_AUTOMOC ON)
 
 add_library(ifelse_core STATIC
     src/core/diagnostic.h
@@ -30,6 +53,7 @@ add_library(ifelse_gui STATIC
     src/gui/mainwindow.cpp
     src/gui/codeeditor.h
     src/gui/codeeditor.cpp
+    src/gui/filedrop.h
     src/gui/syntaxhighlighter.h
     src/gui/syntaxhighlighter.cpp
     src/gui/diagnosticspanel.h
@@ -37,7 +61,7 @@ add_library(ifelse_gui STATIC
     src/gui/helpcontent.h
     src/gui/helpcontent.cpp
 )
-target_link_libraries(ifelse_gui PUBLIC ifelse_core Qt6::Widgets)
+target_link_libraries(ifelse_gui PUBLIC ifelse_core Qt6::Widgets PRIVATE ifelse_parser)
 ifelse_enable_warnings(ifelse_gui)
 
 configure_file(src/version.h.in generated/version.h @ONLY)
@@ -56,7 +80,6 @@ install(TARGETS Analyzer
     RUNTIME DESTINATION bin
 )
 
-include(CTest)
 if(BUILD_TESTING)
     find_package(Qt6 6.2 REQUIRED COMPONENTS Test)
 

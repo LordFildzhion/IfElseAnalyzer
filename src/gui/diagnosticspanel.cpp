@@ -24,7 +24,7 @@ DiagnosticsPanel::DiagnosticsPanel(QWidget *parent)
     layout->setContentsMargins(PanelMargin, PanelMargin, PanelMargin, PanelMargin);
     layout->setSpacing(PanelSpacing);
 
-    auto *title = new QLabel(QStringLiteral("Результаты анализа (подключение парсера — следующий этап)"), this);
+    auto *title = new QLabel(QStringLiteral("Результаты синтаксического анализа"), this);
     QFont titleFont = title->font();
     titleFont.setBold(true);
     title->setFont(titleFont);

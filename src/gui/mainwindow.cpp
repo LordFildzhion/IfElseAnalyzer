@@ -4,9 +4,14 @@
 #include "core/editordocument.h"
 #include "diagnosticspanel.h"
 #include "helpcontent.h"
+#include "filedrop.h"
+#include "parser.h"
 
 #include <QAction>
 #include <QCloseEvent>
+#include <QDragEnterEvent>
+#include <QDragMoveEvent>
+#include <QDropEvent>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFileDialog>
@@ -20,6 +25,7 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QSplitter>
+#include <QSpinBox>
 #include <QStatusBar>
 #include <QStyle>
 #include <QTextBrowser>
@@ -65,6 +71,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 {
     setMinimumSize(740, 500);
     resize(1060, 750);
+    setAcceptDrops(true);
 
     createCentralWidgets();
     document_ = new EditorDocument(*editor_->document(), editor_->document());
@@ -106,10 +113,38 @@ void MainWindow::createMenusAndToolbars()
     toolbar->addSeparator();
     createEditMenu(*toolbar);
     toolbar->addSeparator();
+    createViewMenu();
     createTextMenu();
     createRunMenu(*toolbar);
     toolbar->addSeparator();
     createHelpMenu(*toolbar);
+    toolbar->addSeparator();
+    auto *fontSize = new QSpinBox(toolbar);
+    fontSize->setObjectName(QStringLiteral("CodeFontSize"));
+    fontSize->setRange(CodeEditor::MinimumFontPointSize, CodeEditor::MaximumFontPointSize);
+    fontSize->setSuffix(QStringLiteral(" пт"));
+    fontSize->setValue(editor_->fontPointSize());
+    fontSize->setKeyboardTracking(false);
+    fontSize->setToolTip(QStringLiteral("Размер шрифта кода (Ctrl + колесо мыши)"));
+    auto *fontLabel = new QLabel(QStringLiteral("Размер шрифта: "), toolbar);
+    fontLabel->setBuddy(fontSize);
+    toolbar->addWidget(fontLabel);
+    toolbar->addWidget(fontSize);
+    connect(fontSize, QOverload<int>::of(&QSpinBox::valueChanged), editor_, &CodeEditor::setFontPointSize);
+    connect(editor_, &CodeEditor::fontPointSizeChanged, fontSize, &QSpinBox::setValue);
+}
+
+void MainWindow::createViewMenu()
+{
+    auto *menu = menuBar()->addMenu(QStringLiteral("&Вид"));
+    auto *increase = makeMenuAction(*menu, QStringLiteral("Увеличить шрифт"), QKeySequence::ZoomIn);
+    increase->setShortcuts({QKeySequence::ZoomIn, QKeySequence(QStringLiteral("Ctrl+="))});
+    connect(increase, &QAction::triggered, editor_, &CodeEditor::increaseFontSize);
+    auto *decrease = makeMenuAction(*menu, QStringLiteral("Уменьшить шрифт"), QKeySequence::ZoomOut);
+    connect(decrease, &QAction::triggered, editor_, &CodeEditor::decreaseFontSize);
+    auto *reset = makeMenuAction(*menu, QStringLiteral("Сбросить размер шрифта"),
+                                 QKeySequence(QStringLiteral("Ctrl+0")));
+    connect(reset, &QAction::triggered, editor_, &CodeEditor::resetFontSize);
 }
 
 void MainWindow::createFileMenu(QToolBar &toolbar)
@@ -347,8 +382,21 @@ void MainWindow::insertExample()
 
 void MainWindow::startAnalysis()
 {
-    diagnosticsPanel_->showInformation(QStringLiteral("Синтаксический анализатор ещё не подключён. Интерфейс готов к интеграции."));
-    statusBar()->showMessage(QStringLiteral("GUI-этап: парсер будет реализован отдельно."), 7000);
+    analysis::Parser parser;
+    const auto result = parser.analyze(editor_->toPlainText().toStdU16String());
+    if (result.ok()) {
+        const QString message = QStringLiteral("Синтаксических ошибок не обнаружено.");
+        diagnosticsPanel_->showInformation(message);
+        statusBar()->showMessage(message, NotificationDuration);
+        return;
+    }
+
+    QList<Diagnostic> diagnostics;
+    for (const auto &error : result.diagnostics) {
+        diagnostics.append(Diagnostic{error.position.line, error.position.column,
+                                      QString::fromStdString(error.message)});
+    }
+    showDiagnostics(diagnostics);
 }
 
 void MainWindow::showReadOnlyDialog(const QString &title, const QString &html)
@@ -400,6 +448,40 @@ void MainWindow::closeEvent(QCloseEvent *event)
 {
     if (confirmDiscardOrSave()) {
         event->accept();
+    } else {
+        event->ignore();
+    }
+}
+
+void MainWindow::dragEnterEvent(QDragEnterEvent *event)
+{
+    if (!FileDrop::localFilePath(*event->mimeData()).isEmpty()
+        && event->possibleActions().testFlag(Qt::CopyAction)) {
+        event->setDropAction(Qt::CopyAction);
+        event->accept();
+    } else {
+        event->ignore();
+    }
+}
+
+void MainWindow::dragMoveEvent(QDragMoveEvent *event)
+{
+    if (!FileDrop::localFilePath(*event->mimeData()).isEmpty()
+        && event->possibleActions().testFlag(Qt::CopyAction)) {
+        event->setDropAction(Qt::CopyAction);
+        event->accept();
+    } else {
+        event->ignore();
+    }
+}
+
+void MainWindow::dropEvent(QDropEvent *event)
+{
+    const QString path = FileDrop::localFilePath(*event->mimeData());
+    if (!path.isEmpty() && event->possibleActions().testFlag(Qt::CopyAction)) {
+        event->setDropAction(Qt::CopyAction);
+        event->accept();
+        openDocumentAt(path);
     } else {
         event->ignore();
     }

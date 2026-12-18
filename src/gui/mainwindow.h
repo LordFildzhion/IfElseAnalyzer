@@ -11,6 +11,9 @@ class EditorDocument;
 class QLabel;
 class QCloseEvent;
 class QToolBar;
+class QDragEnterEvent;
+class QDragMoveEvent;
+class QDropEvent;
 struct DocumentError;
 enum class TextSection;
 
@@ -25,12 +28,16 @@ public:
 
 protected:
     void closeEvent(QCloseEvent *event) override;
+    void dragEnterEvent(QDragEnterEvent *event) override;
+    void dragMoveEvent(QDragMoveEvent *event) override;
+    void dropEvent(QDropEvent *event) override;
 
 private:
     void createCentralWidgets();
     void createMenusAndToolbars();
     void createFileMenu(QToolBar &toolbar);
     void createEditMenu(QToolBar &toolbar);
+    void createViewMenu();
     void createTextMenu();
     void createRunMenu(QToolBar &toolbar);
     void createHelpMenu(QToolBar &toolbar);

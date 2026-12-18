@@ -1,8 +1,10 @@
 #include "codeeditor.h"
 
 #include "syntaxhighlighter.h"
+#include "filedrop.h"
 
 #include <QDragEnterEvent>
+#include <QDragMoveEvent>
 #include <QDropEvent>
 #include <QEvent>
 #include <QFontDatabase>
@@ -16,21 +18,13 @@
 #include <QTextEdit>
 #include <QTextFormat>
 #include <QUrl>
+#include <QWheelEvent>
 
 namespace {
-    constexpr int editorFontPointSize = 11;
     constexpr int tabWidthInSpaces = 4;
     constexpr int lineNumberPadding = 14;
     constexpr int lineNumberRightPadding = 7;
 
-    QString localFilePath(const QMimeData &mimeData)
-    {
-        const auto urls = mimeData.urls();
-        if (urls.size() == 1 && urls.first().isLocalFile()) {
-            return urls.first().toLocalFile();
-        }
-        return {};
-    }
 }
 
 class CodeEditor::LineNumberArea final : public QWidget
@@ -52,7 +46,7 @@ CodeEditor::CodeEditor(QWidget *parent)
     : QPlainTextEdit(parent), lineNumberArea_(new LineNumberArea(*this))
 {
     QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-    mono.setPointSize(editorFontPointSize);
+    mono.setPointSize(DefaultFontPointSize);
     setFont(mono);
     updateTabStopDistance();
     setLineWrapMode(QPlainTextEdit::NoWrap);
@@ -94,6 +88,51 @@ void CodeEditor::deleteSelectionOrNextCharacter()
     cursor.deleteChar();
     setTextCursor(cursor);
     setFocus();
+}
+
+int CodeEditor::fontPointSize() const
+{
+    return qRound(font().pointSizeF());
+}
+
+void CodeEditor::setFontPointSize(int size)
+{
+    size = qBound(MinimumFontPointSize, size, MaximumFontPointSize);
+    if (fontPointSize() == size) {
+        return;
+    }
+    QFont editorFont = font();
+    editorFont.setPointSize(size);
+    setFont(editorFont);
+}
+
+void CodeEditor::increaseFontSize()
+{
+    setFontPointSize(fontPointSize() + 1);
+}
+
+void CodeEditor::decreaseFontSize()
+{
+    setFontPointSize(fontPointSize() - 1);
+}
+
+void CodeEditor::resetFontSize()
+{
+    setFontPointSize(DefaultFontPointSize);
+}
+
+void CodeEditor::wheelEvent(QWheelEvent *event)
+{
+    if (event->modifiers().testFlag(Qt::ControlModifier)) {
+        wheelZoomRemainder_ += event->angleDelta().y();
+        const int steps = wheelZoomRemainder_ / 120;
+        wheelZoomRemainder_ %= 120;
+        setFontPointSize(fontPointSize() + steps);
+        event->accept();
+        return;
+    }
+    wheelZoomRemainder_ = 0;
+    QPlainTextEdit::wheelEvent(event);
 }
 
 int CodeEditor::lineNumberAreaWidth() const
@@ -145,6 +184,7 @@ void CodeEditor::changeEvent(QEvent *event)
     if (event->type() == QEvent::FontChange) {
         updateTabStopDistance();
         updateLineNumberAreaWidth();
+        emit fontPointSizeChanged(fontPointSize());
     }
 }
 
@@ -203,20 +243,46 @@ void CodeEditor::highlightCurrentLine()
 
 void CodeEditor::dragEnterEvent(QDragEnterEvent *event)
 {
-    if (!localFilePath(*event->mimeData()).isEmpty()) {
-        event->acceptProposedAction();
+    if (event->mimeData()->hasUrls()) {
+        if (!FileDrop::localFilePath(*event->mimeData()).isEmpty()
+            && event->possibleActions().testFlag(Qt::CopyAction)) {
+            event->setDropAction(Qt::CopyAction);
+            event->accept();
+        } else {
+            event->ignore();
+        }
         return;
     }
 
     QPlainTextEdit::dragEnterEvent(event);
 }
 
+void CodeEditor::dragMoveEvent(QDragMoveEvent *event)
+{
+    if (event->mimeData()->hasUrls()) {
+        if (!FileDrop::localFilePath(*event->mimeData()).isEmpty()
+            && event->possibleActions().testFlag(Qt::CopyAction)) {
+            event->setDropAction(Qt::CopyAction);
+            event->accept();
+        } else {
+            event->ignore();
+        }
+        return;
+    }
+    QPlainTextEdit::dragMoveEvent(event);
+}
+
 void CodeEditor::dropEvent(QDropEvent *event)
 {
-    const QString path = localFilePath(*event->mimeData());
-    if (!path.isEmpty()) {
-        emit fileOpenRequested(path);
-        event->acceptProposedAction();
+    if (event->mimeData()->hasUrls()) {
+        const QString path = FileDrop::localFilePath(*event->mimeData());
+        if (!path.isEmpty() && event->possibleActions().testFlag(Qt::CopyAction)) {
+            event->setDropAction(Qt::CopyAction);
+            event->accept();
+            emit fileOpenRequested(path);
+        } else {
+            event->ignore();
+        }
         return;
     }
 
