@@ -59,6 +59,8 @@ private:
     void showAbout();
     void showReadOnlyDialog(const QString &title, const QString &html);
 
+    void startAntlrAnalysis();
+
     // QObject parents own these objects; the pointers are observers.
     CodeEditor *editor_ = nullptr;
     DiagnosticsPanel *diagnosticsPanel_ = nullptr;

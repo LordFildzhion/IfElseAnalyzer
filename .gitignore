@@ -1,4 +1,10 @@
-build/
+build*/
 .agents/
 .aws/
 .codex/
+AppDir*
+linuxdeploy*
+Analyzer*
+analyzer.png
+debian-release*
+squashfs-root/

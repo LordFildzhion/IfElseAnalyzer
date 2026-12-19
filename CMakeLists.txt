@@ -48,6 +48,97 @@ target_include_directories(ifelse_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(ifelse_core PUBLIC Qt6::Gui)
 ifelse_enable_warnings(ifelse_core)
 
+find_package(Java REQUIRED COMPONENTS Runtime)
+find_path(ANTLR4_INCLUDE_DIR
+    NAMES antlr4-runtime.h
+    PATH_SUFFIXES antlr4-runtime
+    REQUIRED
+)
+
+find_library(ANTLR4_LIBRARY
+    NAMES antlr4-runtime
+    REQUIRED
+)
+
+add_library(antlr4_shared UNKNOWN IMPORTED)
+
+set_target_properties(antlr4_shared PROPERTIES
+    IMPORTED_LOCATION "${ANTLR4_LIBRARY}"
+    INTERFACE_INCLUDE_DIRECTORIES "${ANTLR4_INCLUDE_DIR}"
+)
+set(ANTLR_JAR "" CACHE FILEPATH
+    "Path to ANTLR4 complete JAR"
+)
+
+if(NOT EXISTS "${ANTLR_JAR}")
+    message(FATAL_ERROR "Specify ANTLR_JAR")
+endif()
+
+set(ANTLR_GRAMMAR
+    "${CMAKE_CURRENT_SOURCE_DIR}/antlr/IfElse.g4"
+)
+
+set(ANTLR_GENERATED_DIR
+    "${CMAKE_CURRENT_BINARY_DIR}/antlr_generated"
+)
+
+set(ANTLR_GENERATED_SOURCES
+    "${ANTLR_GENERATED_DIR}/IfElseLexer.cpp"
+    "${ANTLR_GENERATED_DIR}/IfElseParser.cpp"
+)
+
+set(ANTLR_GENERATED_HEADERS
+    "${ANTLR_GENERATED_DIR}/IfElseLexer.h"
+    "${ANTLR_GENERATED_DIR}/IfElseParser.h"
+)
+
+add_custom_command(
+    OUTPUT
+        ${ANTLR_GENERATED_SOURCES}
+        ${ANTLR_GENERATED_HEADERS}
+    COMMAND
+        ${CMAKE_COMMAND} -E make_directory
+        "${ANTLR_GENERATED_DIR}"
+    COMMAND
+        "${Java_JAVA_EXECUTABLE}"
+        -jar "${ANTLR_JAR}"
+        -Dlanguage=Cpp
+        -no-listener
+        -no-visitor
+        -Xexact-output-dir
+        -o "${ANTLR_GENERATED_DIR}"
+        "${ANTLR_GRAMMAR}"
+    DEPENDS
+        "${ANTLR_GRAMMAR}"
+        "${ANTLR_JAR}"
+    VERBATIM
+)
+
+add_library(ifelse_antlr STATIC
+    src/antlr/antlranalyzer.h
+    src/antlr/antlranalyzer.cpp
+    src/antlr/antlrerrorlistener.h
+    ${ANTLR_GENERATED_SOURCES}
+    ${ANTLR_GENERATED_HEADERS}
+)
+
+target_compile_features(ifelse_antlr PUBLIC cxx_std_17)
+
+target_include_directories(ifelse_antlr
+    PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    PRIVATE
+        "${ANTLR_GENERATED_DIR}"
+        ${ANTLR4_INCLUDE_DIR}
+)
+
+target_link_libraries(ifelse_antlr
+    PUBLIC
+        ifelse_core
+    PRIVATE
+        antlr4_shared
+)
+
 add_library(ifelse_gui STATIC
     src/gui/mainwindow.h
     src/gui/mainwindow.cpp
@@ -61,7 +152,14 @@ add_library(ifelse_gui STATIC
     src/gui/helpcontent.h
     src/gui/helpcontent.cpp
 )
-target_link_libraries(ifelse_gui PUBLIC ifelse_core Qt6::Widgets PRIVATE ifelse_parser)
+target_link_libraries(ifelse_gui
+    PUBLIC
+        ifelse_core
+        Qt6::Widgets
+    PRIVATE
+        ifelse_parser
+        ifelse_antlr
+)
 ifelse_enable_warnings(ifelse_gui)
 
 configure_file(src/version.h.in generated/version.h @ONLY)

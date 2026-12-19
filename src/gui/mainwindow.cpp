@@ -6,6 +6,7 @@
 #include "helpcontent.h"
 #include "filedrop.h"
 #include "parser.h"
+#include "antlr/antlranalyzer.h"
 
 #include <QAction>
 #include <QCloseEvent>
@@ -219,10 +220,45 @@ void MainWindow::createTextMenu()
 
 void MainWindow::createRunMenu(QToolBar &toolbar)
 {
-    auto *menu = menuBar()->addMenu(QStringLiteral("Пуск"));
-    auto *runAction = makeMenuAction(*menu, QStringLiteral("Запустить синтаксический анализ"), QKeySequence(Qt::Key_F5), themeIcon(QStringLiteral("media-playback-start"), style()->standardIcon(QStyle::SP_MediaPlay)));
-    connect(runAction, &QAction::triggered, this, &MainWindow::startAnalysis);
-    toolbar.addAction(runAction);
+    auto *menu = menuBar()->addMenu(
+        QStringLiteral("Пуск")
+    );
+
+    auto *runAction = makeMenuAction(
+        *menu,
+        QStringLiteral("Запустить синтаксический анализ"),
+        QKeySequence(Qt::Key_F5),
+        themeIcon(
+            QStringLiteral("media-playback-start"),
+            style()->standardIcon(QStyle::SP_MediaPlay)
+        )
+    );
+
+    connect(
+        runAction,
+        &QAction::triggered,
+        this,
+        &MainWindow::startAnalysis
+    );
+
+    auto *antlrAction = makeMenuAction(
+        *menu,
+        QStringLiteral("Запустить ANTLR4"),
+        QKeySequence(Qt::Key_F6),
+        letterIcon(QStringLiteral("A"))
+    );
+
+    connect(
+        antlrAction,
+        &QAction::triggered,
+        this,
+        &MainWindow::startAntlrAnalysis
+    );
+
+    toolbar.addActions({
+        runAction,
+        antlrAction
+    });
 }
 
 void MainWindow::createHelpMenu(QToolBar &toolbar)
@@ -485,4 +521,29 @@ void MainWindow::dropEvent(QDropEvent *event)
     } else {
         event->ignore();
     }
+}
+
+void MainWindow::startAntlrAnalysis()
+{
+    analysis::AntlrAnalyzer analyzer;
+
+    const auto result = analyzer.analyze(
+        editor_->toPlainText()
+    );
+
+    if (!result.ok()) {
+        showDiagnostics(result.diagnostics);
+        return;
+    }
+
+    const QString message = QStringLiteral(
+        "ANTLR4: синтаксических ошибок не обнаружено."
+    );
+
+    diagnosticsPanel_->showInformation(message);
+
+    statusBar()->showMessage(
+        message,
+        NotificationDuration
+    );
 }
